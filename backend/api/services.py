@@ -1,8 +1,17 @@
+import hashlib
+import json
+import logging
 import math
+import time
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
+from django.core.cache import cache
+from django.conf import settings
 
 MILES_PER_KM = 0.621371
 
@@ -10,16 +19,29 @@ MILES_PER_KM = 0.621371
 def meters_to_miles(distance_meters):
     return distance_meters / 1000 * MILES_PER_KM
 RISK_WEIGHT = {"Low": 0, "Moderate": 1, "High": 2, "Severe": 3, "No Travel": 4}
+logger = logging.getLogger(__name__)
+ROUTE_CACHE_SECONDS = 15 * 60
 
 
+def log_provider_duration(provider, started_at, **details):
+    elapsed_ms = round((time.perf_counter() - started_at) * 1000)
+    suffix = " ".join(f"{key}={value}" for key, value in details.items())
+    logger.info("provider=%s elapsed_ms=%s %s", provider, elapsed_ms, suffix)
+
+
+@lru_cache(maxsize=256)
 def geocode(query):
-    response = requests.get("https://nominatim.openstreetmap.org/search", params={"q": query, "format": "jsonv2", "limit": 1}, headers={"User-Agent": "SpotterWeatherRouting/1.0 (route planning demo)"}, timeout=15)
-    response.raise_for_status()
-    results = response.json()
-    if not results:
-        raise ValueError(f"Could not find location: {query}")
-    item = results[0]
-    return {"lat": float(item["lat"]), "lon": float(item["lon"]), "label": item["display_name"].split(",")[0]}
+    started_at = time.perf_counter()
+    try:
+        response = requests.get("https://nominatim.openstreetmap.org/search", params={"q": query, "format": "jsonv2", "limit": 1}, headers={"User-Agent": "SpotterWeatherRouting/1.0 (route planning demo)"}, timeout=15)
+        response.raise_for_status()
+        results = response.json()
+        if not results:
+            raise ValueError(f"Could not find location: {query}")
+        item = results[0]
+        return {"lat": float(item["lat"]), "lon": float(item["lon"]), "label": item["display_name"].split(",")[0]}
+    finally:
+        log_provider_duration("nominatim", started_at)
 
 
 def parse_departure(value, timezone_name="UTC"):
@@ -37,14 +59,124 @@ def parse_departure(value, timezone_name="UTC"):
     return departure.astimezone(zone)
 
 
+def route_fingerprint(route):
+    coordinates = route["geometry"]["coordinates"]
+    normalized = [(round(lon, 4), round(lat, 4)) for lon, lat in coordinates]
+    return hashlib.sha256(json.dumps(normalized, separators=(",", ":")).encode()).hexdigest()
+
+
+def request_valhalla_routes(origin, destination, costing_options=None):
+    payload = {
+        "locations": [
+            {"lat": origin["lat"], "lon": origin["lon"]},
+            {"lat": destination["lat"], "lon": destination["lon"]},
+        ],
+        "costing": "truck",
+        "alternates": 2,
+        "format": "osrm",
+        "shape_format": "geojson",
+        "units": "kilometers",
+    }
+    if costing_options:
+        payload["costing_options"] = {"truck": costing_options}
+    started_at = time.perf_counter()
+    try:
+        response = requests.post(settings.VALHALLA_ROUTE_URL, json=payload, timeout=25)
+        response.raise_for_status()
+        data = response.json()
+    finally:
+        log_provider_duration("valhalla", started_at, preference="default" if not costing_options else "custom")
+    routes = data.get("routes", [])
+    if not routes and data.get("error"):
+        raise ValueError(data["error"])
+    return [
+        route for route in routes
+        if route.get("distance") and route.get("duration")
+        and route.get("geometry", {}).get("type") == "LineString"
+        and route["geometry"].get("coordinates")
+    ]
+
+
 def get_routes(origin, destination):
-    coords = f"{origin['lon']},{origin['lat']};{destination['lon']},{destination['lat']}"
-    response = requests.get(f"https://router.project-osrm.org/route/v1/driving/{coords}", params={"alternatives": "3", "overview": "full", "geometries": "geojson", "steps": "false"}, timeout=25)
-    response.raise_for_status()
-    routes = response.json().get("routes", [])
-    if not routes:
-        raise ValueError("No driving routes were found for these locations.")
-    return routes[:3]
+    cache_material = {
+        "url": settings.VALHALLA_ROUTE_URL,
+        "origin": [round(origin["lat"], 5), round(origin["lon"], 5)],
+        "destination": [round(destination["lat"], 5), round(destination["lon"], 5)],
+    }
+    cache_key = "spotter:truck-routes:" + hashlib.sha256(
+        json.dumps(cache_material, sort_keys=True).encode()
+    ).hexdigest()
+    cached_routes = cache.get(cache_key)
+    if cached_routes:
+        logger.info("route_candidates cache_hit=true")
+        return deepcopy(cached_routes)
+
+    # Run the default and first fallback profile together. This hides the
+    # fallback latency when the default response has fewer than three routes.
+    preference_sets = [
+        None,
+        {"use_highways": 0.15, "use_tolls": 0.2},
+        {"use_highways": 0.85, "use_tolls": 0.5},
+        {"use_truck_route": 0.9, "use_highways": 0.9},
+    ]
+    candidates, seen = [], set()
+    started_at = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(request_valhalla_routes, origin, destination, preferences)
+            for preferences in preference_sets[:2]
+        ]
+        results = []
+        for future in futures:
+            try:
+                results.append(future.result())
+            except (requests.RequestException, ValueError) as exc:
+                logger.warning("route candidate request failed: %s", exc)
+                results.append([])
+
+    for routes in results:
+        if len(candidates) >= 3:
+            break
+        for route in routes:
+            fingerprint = route_fingerprint(route)
+            if fingerprint not in seen:
+                seen.add(fingerprint)
+                candidates.append(route)
+                if len(candidates) == 3:
+                    break
+
+    if len(candidates) < 3:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(request_valhalla_routes, origin, destination, preferences)
+                for preferences in preference_sets[2:]
+            ]
+            for future in futures:
+                if len(candidates) >= 3:
+                    break
+                try:
+                    routes = future.result()
+                except (requests.RequestException, ValueError) as exc:
+                    logger.warning("route candidate request failed: %s", exc)
+                    continue
+                for route in routes:
+                    fingerprint = route_fingerprint(route)
+                    if fingerprint not in seen:
+                        seen.add(fingerprint)
+                        candidates.append(route)
+                        if len(candidates) == 3:
+                            break
+
+    log_provider_duration("route_candidates", started_at, unique_routes=len(candidates))
+    if len(candidates) >= 3:
+        selected_routes = candidates[:3]
+        cache.set(cache_key, selected_routes, timeout=ROUTE_CACHE_SECONDS)
+        return deepcopy(selected_routes)
+    if not candidates:
+        raise ValueError("No truck routes were found for these locations.")
+    raise ValueError(
+        f"The routing service found only {len(candidates)} distinct truck routes for these locations."
+    )
 
 
 def points_at_interval(coordinates, interval_miles):
@@ -72,17 +204,27 @@ def haversine_miles(a, b):
 
 def fetch_weather(points, departure, speed_mph):
     forecasts = []
+    now_utc = datetime.now(timezone.utc)
+    latest_arrival_utc = departure.astimezone(timezone.utc) + timedelta(
+        hours=max(point["mile"] for point in points) / max(speed_mph, 1)
+    )
+    days_until_latest_arrival = (latest_arrival_utc.date() - now_utc.date()).days
+    forecast_days = max(1, min(16, days_until_latest_arrival + 1))
     for start in range(0, len(points), 50):
         batch = points[start:start + 50]
-        response = requests.get("https://api.open-meteo.com/v1/forecast", params={
-            "latitude": ",".join(str(p["lat"]) for p in batch),
-            "longitude": ",".join(str(p["lon"]) for p in batch),
-            "hourly": "wind_speed_10m,precipitation,snowfall,weather_code",
-            "wind_speed_unit": "mph", "precipitation_unit": "inch", "forecast_days": 16,
-            "timezone": "UTC",
-        }, timeout=25)
-        response.raise_for_status()
-        data = response.json()
+        started_at = time.perf_counter()
+        try:
+            response = requests.get("https://api.open-meteo.com/v1/forecast", params={
+                "latitude": ",".join(str(p["lat"]) for p in batch),
+                "longitude": ",".join(str(p["lon"]) for p in batch),
+                "hourly": "wind_speed_10m,precipitation,snowfall,weather_code",
+                "wind_speed_unit": "mph", "precipitation_unit": "inch", "forecast_days": forecast_days,
+                "timezone": "UTC",
+            }, timeout=20)
+            response.raise_for_status()
+            data = response.json()
+        finally:
+            log_provider_duration("open_meteo", started_at, points=len(batch), forecast_days=forecast_days)
         forecasts.extend(data if isinstance(data, list) else [data])
     for point, forecast in zip(points, forecasts):
         arrival_utc = departure.astimezone(timezone.utc) + timedelta(
@@ -148,10 +290,17 @@ def analyze_route(route, index, departure, load_lb, interval):
 
 
 def plan_trip(payload):
+    started_at = time.perf_counter()
     origin, destination = geocode(payload["origin"]), geocode(payload["destination"])
     departure = parse_departure(payload["departure"])
     interval = int(payload.get("interval_miles", 25))
     routes = get_routes(origin, destination)
-    analyzed = [analyze_route(route, i, departure, float(payload["load_lb"]), interval) for i, route in enumerate(routes)]
+    with ThreadPoolExecutor(max_workers=len(routes)) as executor:
+        futures = [
+            executor.submit(analyze_route, route, index, departure, float(payload["load_lb"]), interval)
+            for index, route in enumerate(routes)
+        ]
+        analyzed = [future.result() for future in futures]
     analyzed.sort(key=lambda r: (r["severe_miles"], r["high_miles"], r["average_risk"], r["duration_seconds"]))
+    log_provider_duration("plan_trip", started_at, routes=len(routes), interval_miles=interval)
     return {"origin": origin, "destination": destination, "departure": departure.isoformat(), "routes": analyzed, "recommendation": analyzed[0]["id"], "interval_miles": interval}

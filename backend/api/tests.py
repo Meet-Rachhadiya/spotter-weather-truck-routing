@@ -1,8 +1,77 @@
 from datetime import timezone
+from unittest.mock import patch
 
+from django.core.cache import cache
 from django.test import SimpleTestCase
 
-from .services import classify_risk, meters_to_miles, parse_departure, points_at_interval
+from .services import classify_risk, get_routes, meters_to_miles, parse_departure, points_at_interval
+
+
+class MockResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self.body
+
+
+class RouteAlternativeTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+
+    def make_route(self, offset):
+        return {
+            "distance": 100000 + offset,
+            "duration": 5000 + offset,
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [[-87.6, 41.8], [-86.0, 41.9 + offset / 10000]],
+            },
+        }
+
+    @patch("api.services.requests.post")
+    def test_route_preferences_fill_three_distinct_truck_routes(self, post):
+        post.side_effect = [
+            MockResponse({"routes": [self.make_route(0), self.make_route(1)]}),
+            MockResponse({"routes": [self.make_route(0), self.make_route(2)]}),
+        ]
+        routes = get_routes(
+            {"lat": 41.8, "lon": -87.6},
+            {"lat": 43.0, "lon": -87.9},
+        )
+        self.assertEqual(len(routes), 3)
+        self.assertEqual(len({route["geometry"]["coordinates"][-1][1] for route in routes}), 3)
+        self.assertEqual(post.call_count, 2)
+        payloads = [call.kwargs["json"] for call in post.call_args_list]
+        self.assertTrue(all(payload["costing"] == "truck" for payload in payloads))
+        self.assertEqual(
+            {payload.get("costing_options", {}).get("truck", {}).get("use_highways") for payload in payloads},
+            {None, 0.15},
+        )
+
+    @patch("api.services.request_valhalla_routes")
+    def test_route_candidates_are_cached_for_repeated_trips(self, request_routes):
+        request_routes.return_value = [self.make_route(i) for i in range(3)]
+        origin = {"lat": 41.8, "lon": -87.6}
+        destination = {"lat": 43.0, "lon": -87.9}
+
+        first = get_routes(origin, destination)
+        second = get_routes(origin, destination)
+
+        self.assertEqual(len(first), 3)
+        self.assertEqual(first, second)
+        self.assertEqual(request_routes.call_count, 2)
+
+    @patch("api.services.requests.post")
+    def test_duplicate_paths_are_not_counted_as_alternatives(self, post):
+        same_route = self.make_route(0)
+        post.return_value = MockResponse({"routes": [same_route, same_route]})
+        with self.assertRaisesRegex(ValueError, "only 1 distinct truck routes"):
+            get_routes({"lat": 0, "lon": 0}, {"lat": 1, "lon": 1})
+        self.assertEqual(post.call_count, 4)
 
 
 class DepartureTimezoneTests(SimpleTestCase):
