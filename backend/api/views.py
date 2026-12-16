@@ -1,10 +1,8 @@
-from datetime import datetime
-
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .services import plan_trip
+from .services import parse_departure, plan_trip
 
 
 @api_view(["GET"])
@@ -25,7 +23,7 @@ def routes(request):
         if float(data.get("load_lb", 0)) <= 0:
             errors["load_lb"] = "Load weight must be greater than zero."
         if data.get("departure"):
-            datetime.fromisoformat(data["departure"].replace("Z", "+00:00"))
+            parse_departure(data["departure"])
     except (ValueError, TypeError):
         errors["departure"] = "Enter a valid departure date and time."
     if errors:

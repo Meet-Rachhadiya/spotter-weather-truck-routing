@@ -1,5 +1,6 @@
 import math
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
 
@@ -19,6 +20,21 @@ def geocode(query):
         raise ValueError(f"Could not find location: {query}")
     item = results[0]
     return {"lat": float(item["lat"]), "lon": float(item["lon"]), "label": item["display_name"].split(",")[0]}
+
+
+def parse_departure(value, timezone_name="UTC"):
+    try:
+        zone = ZoneInfo(timezone_name)
+        departure = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
+        raise ValueError("Enter a valid departure time and timezone.") from exc
+    if departure.tzinfo is None:
+        localized = departure.replace(tzinfo=zone)
+        round_trip = localized.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None)
+        if round_trip != departure:
+            raise ValueError("That local departure time does not exist because of a daylight-saving clock change.")
+        return localized
+    return departure.astimezone(zone)
 
 
 def get_routes(origin, destination):
@@ -69,14 +85,17 @@ def fetch_weather(points, departure, speed_mph):
         data = response.json()
         forecasts.extend(data if isinstance(data, list) else [data])
     for point, forecast in zip(points, forecasts):
-        arrival = departure + timedelta(hours=point["mile"] / max(speed_mph, 1))
+        arrival_utc = departure.astimezone(timezone.utc) + timedelta(
+            hours=point["mile"] / max(speed_mph, 1)
+        )
+        arrival = arrival_utc.astimezone(departure.tzinfo)
         hourly = forecast.get("hourly", {})
         times = hourly.get("time", [])
         if not times:
             raise ValueError("Weather provider returned no hourly forecast for a route checkpoint.")
         forecast_start = datetime.fromisoformat(times[0])
         forecast_end = datetime.fromisoformat(times[-1])
-        arrival_naive = arrival.replace(tzinfo=None)
+        arrival_naive = arrival.astimezone(timezone.utc).replace(tzinfo=None)
         if arrival_naive < forecast_start or arrival_naive > forecast_end:
             raise ValueError("A checkpoint arrival falls outside the available 16-day forecast window. Choose an earlier departure.")
         index = min(range(len(times)), key=lambda i: abs(datetime.fromisoformat(times[i]).replace(tzinfo=None) - arrival_naive))
@@ -130,7 +149,7 @@ def analyze_route(route, index, departure, load_lb, interval):
 
 def plan_trip(payload):
     origin, destination = geocode(payload["origin"]), geocode(payload["destination"])
-    departure = datetime.fromisoformat(payload["departure"].replace("Z", "+00:00"))
+    departure = parse_departure(payload["departure"])
     interval = int(payload.get("interval_miles", 25))
     routes = get_routes(origin, destination)
     analyzed = [analyze_route(route, i, departure, float(payload["load_lb"]), interval) for i, route in enumerate(routes)]

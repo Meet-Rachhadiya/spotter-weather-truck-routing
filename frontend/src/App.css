@@ -1098,3 +1098,4 @@
         padding-inline: 11px
     }
 }
+.departure-label-row{display:flex;align-items:center;justify-content:space-between;gap:5px}.departure-label-row .field-label{margin-bottom:6px}.timezone-label{font-size:8px;line-height:1;color:#8793a5;font-weight:600;margin-bottom:6px;white-space:nowrap;letter-spacing:.5px}

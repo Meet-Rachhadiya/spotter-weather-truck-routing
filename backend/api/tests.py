@@ -1,6 +1,27 @@
+from datetime import timezone
+
 from django.test import SimpleTestCase
 
-from .services import classify_risk, meters_to_miles, points_at_interval
+from .services import classify_risk, meters_to_miles, parse_departure, points_at_interval
+
+
+class DepartureTimezoneTests(SimpleTestCase):
+    def test_naive_departure_is_interpreted_in_origin_timezone(self):
+        departure = parse_departure("2026-12-17T08:30", "America/Chicago")
+        self.assertEqual(departure.isoformat(), "2026-12-17T08:30:00-06:00")
+        self.assertEqual(departure.astimezone(timezone.utc).isoformat(), "2026-12-17T14:30:00+00:00")
+
+    def test_eastern_departure_uses_eastern_offset(self):
+        departure = parse_departure("2026-12-17T08:30", "America/New_York")
+        self.assertEqual(departure.isoformat(), "2026-12-17T08:30:00-05:00")
+
+    def test_unknown_timezone_is_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_departure("2026-12-17T08:30", "Not/A_Timezone")
+
+    def test_nonexistent_daylight_saving_time_is_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_departure("2026-03-08T02:30", "America/Chicago")
 
 
 class RouteDistanceTests(SimpleTestCase):

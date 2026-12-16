@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import {
   CircleHelp,
@@ -39,9 +39,12 @@ const COLORS = {
   "No Travel": "#9e3844",
 };
 const routeColors = ["#2563eb", "#7955d9", "#e58840"];
-const initialDate = new Date(Date.now() + 60 * 60 * 1000)
-  .toISOString()
-  .slice(0, 16);
+function localDateTimeInputValue(date) {
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return localDate.toISOString().slice(0, 16);
+}
+
+const initialDate = localDateTimeInputValue(new Date());
 
 function FitRoutes({ routes, onMapReady }) {
   const map = useMap();
@@ -202,7 +205,10 @@ function App() {
             </div>
             <div className="form-grid">
               <div>
-                <label className="field-label">DEPARTURE</label>
+                <div className="departure-label-row">
+                  <label className="field-label">DEPARTURE</label>
+                  <span className="timezone-label">LOCAL TIME</span>
+                </div>
                 <input
                   className="plain-input"
                   required
