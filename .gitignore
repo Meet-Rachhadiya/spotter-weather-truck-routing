@@ -1,0 +1,30 @@
+
+# Python
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.log
+venv/
+.venv/
+.env
+.env.*
+
+# Keep example environment files
+!.env.example
+
+# Django
+staticfiles/
+media/
+
+# Node
+node_modules/
+dist/
+frontend/.env.local
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
