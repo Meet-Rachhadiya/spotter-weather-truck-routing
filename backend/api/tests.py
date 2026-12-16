@@ -4,7 +4,7 @@ from unittest.mock import patch
 from django.core.cache import cache
 from django.test import SimpleTestCase
 
-from .services import classify_risk, get_routes, meters_to_miles, parse_departure, points_at_interval
+from .services import build_risk_segments, classify_risk, get_routes, meters_to_miles, parse_departure, points_at_interval
 
 
 class MockResponse:
@@ -96,6 +96,24 @@ class DepartureTimezoneTests(SimpleTestCase):
 class RouteDistanceTests(SimpleTestCase):
     def test_osrm_meters_are_converted_to_miles(self):
         self.assertAlmostEqual(meters_to_miles(1609.344), 1.0, places=3)
+
+
+class RouteRiskSegmentTests(SimpleTestCase):
+    def test_segments_cover_route_and_include_final_partial_checkpoint(self):
+        coordinates = [[0, 0], [0.19, 0]]
+        checkpoints = points_at_interval(coordinates, 10)
+        for checkpoint in checkpoints:
+            checkpoint["risk"] = "Moderate"
+            checkpoint["arrival"] = "2026-12-17T10:00:00+00:00"
+
+        segments = build_risk_segments(coordinates, checkpoints)
+
+        self.assertEqual(len(checkpoints), 2)
+        self.assertEqual(len(segments), 2)
+        self.assertEqual(segments[0]["coordinates"][0], coordinates[0])
+        self.assertEqual(segments[-1]["coordinates"][-1], coordinates[-1])
+        self.assertEqual(segments[0]["coordinates"][-1], segments[1]["coordinates"][0])
+        self.assertTrue(all(segment["risk"] == "Moderate" for segment in segments))
 
 
 class RiskClassificationTests(SimpleTestCase):

@@ -94,6 +94,23 @@ function App() {
     );
   }, [trip, forecastHour]);
 
+  const routeRiskSegments = useMemo(() => {
+    if (!trip) return [];
+    return trip.routes.flatMap((route, routeIndex) =>
+      (route.risk_segments || []).map((segment, segmentIndex) => {
+        const elapsed =
+          (new Date(segment.arrival) - new Date(trip.departure)) / 3600000;
+        return {
+          ...segment,
+          routeId: route.id,
+          routeIndex,
+          segmentIndex,
+          inSelectedHour: elapsed >= forecastHour && elapsed <= forecastHour + 1,
+        };
+      }),
+    );
+  }, [trip, forecastHour]);
+
   async function submit(event) {
     event.preventDefault();
     setLoading(true);
@@ -329,6 +346,37 @@ function App() {
                   eventHandlers={{ click: () => setActive(route.id) }}
                 />
               ))}
+              {routeRiskSegments.map((segment) => (
+                <Polyline
+                  key={`${segment.routeId}-risk-${segment.segmentIndex}`}
+                  positions={segment.coordinates.map(([lon, lat]) => [lat, lon])}
+                  pathOptions={{
+                    color: COLORS[segment.risk],
+                    weight: segment.routeId === active ? 6 : 4,
+                    opacity: segment.inSelectedHour
+                      ? segment.routeId === active
+                        ? 0.98
+                        : 0.78
+                      : segment.routeId === active
+                        ? 0.3
+                        : 0.14,
+                    lineCap: "round",
+                    lineJoin: "round",
+                  }}
+                  eventHandlers={{ click: () => setActive(segment.routeId) }}
+                >
+                  <Tooltip sticky>
+                    <strong>{segment.risk} risk</strong>
+                    <br />
+                    Mile {segment.mile_start} - {segment.mile_end}
+                    <br />
+                    ETA {new Date(segment.arrival).toLocaleTimeString([], {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </Tooltip>
+                </Polyline>
+              ))}
               {visibleCheckpoints.map((point) => (
                 <CircleMarker
                   key={`${point.routeId}-${point.mile}`}
@@ -386,7 +434,7 @@ function App() {
               </div>
             )}
             <div className="map-legend">
-              <span className="legend-title">WEATHER RISK</span>
+              <span className="legend-title">ROUTE RISK</span>
               {Object.entries(COLORS).map(([label, color]) => (
                 <span key={label} className="legend-item">
                   <i style={{ background: color }} />
@@ -430,7 +478,7 @@ function App() {
               <div className="timeline-footer">
                 <span>
                   {visibleCheckpoints.length} checkpoint
-                  {visibleCheckpoints.length === 1 ? "" : "s"} in this hour
+                  {visibleCheckpoints.length === 1 ? "" : "s"} / {routeRiskSegments.filter((segment) => segment.inSelectedHour).length} route sections highlighted
                 </span>
                 <span>
                   {new Date(

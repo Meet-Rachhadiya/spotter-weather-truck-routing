@@ -186,12 +186,13 @@ def points_at_interval(coordinates, interval_miles):
         segment = haversine_miles(previous, coordinate)
         while walked + segment >= next_mark:
             ratio = (next_mark - walked) / segment if segment else 0
-            points.append({"lon": previous[0] + (coordinate[0] - previous[0]) * ratio, "lat": previous[1] + (coordinate[1] - previous[1]) * ratio, "mile": round(next_mark, 1), "segment_miles": interval_miles})
+            points.append({"lon": previous[0] + (coordinate[0] - previous[0]) * ratio, "lat": previous[1] + (coordinate[1] - previous[1]) * ratio, "mile": round(next_mark, 1), "mile_exact": next_mark, "segment_miles": interval_miles})
             next_mark += interval_miles
         walked += segment
         previous = coordinate
-    if not points or walked - points[-1]["mile"] > interval_miles * 0.35:
-        points.append({"lon": coordinates[-1][0], "lat": coordinates[-1][1], "mile": round(walked, 1), "segment_miles": round(walked - (points[-1]["mile"] if points else 0), 1)})
+    last_checkpoint_mile = points[-1]["mile_exact"] if points else 0
+    if not points or walked - last_checkpoint_mile > 0.1:
+        points.append({"lon": coordinates[-1][0], "lat": coordinates[-1][1], "mile": round(walked, 1), "mile_exact": walked, "segment_miles": round(walked - last_checkpoint_mile, 1)})
     return points
 
 
@@ -200,6 +201,60 @@ def haversine_miles(a, b):
     dlat, dlon = lat2 - lat1, math.radians(b[0] - a[0])
     value = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
     return 3958.8 * 2 * math.atan2(math.sqrt(value), math.sqrt(1 - value))
+
+
+def build_risk_segments(coordinates, checkpoints):
+    segments = []
+    walked, checkpoint_index, previous_boundary = 0.0, 0, 0.0
+    current_line = [coordinates[0]]
+    previous = coordinates[0]
+
+    for coordinate in coordinates[1:]:
+        edge_miles = haversine_miles(previous, coordinate)
+        edge_end = walked + edge_miles
+        while checkpoint_index < len(checkpoints):
+            checkpoint = checkpoints[checkpoint_index]
+            boundary = checkpoint["mile_exact"]
+            if boundary > edge_end + 1e-7:
+                break
+            ratio = 0 if edge_miles == 0 else min(1, max(0, (boundary - walked) / edge_miles))
+            cut = [previous[0] + (coordinate[0] - previous[0]) * ratio, previous[1] + (coordinate[1] - previous[1]) * ratio]
+            if cut != current_line[-1]:
+                current_line.append(cut)
+            if len(current_line) >= 2:
+                segments.append({
+                    "coordinates": current_line,
+                    "risk": checkpoint["risk"],
+                    "arrival": checkpoint["arrival"],
+                    "mile_start": round(previous_boundary, 1),
+                    "mile_end": round(boundary, 1),
+                })
+            current_line = [cut]
+            previous_boundary = boundary
+            checkpoint_index += 1
+        if coordinate != current_line[-1]:
+            current_line.append(coordinate)
+        walked = edge_end
+        previous = coordinate
+
+    # Ensure a checkpoint at the route endpoint closes any small rounding gap.
+    while checkpoint_index < len(checkpoints):
+        checkpoint = checkpoints[checkpoint_index]
+        endpoint = coordinates[-1]
+        if endpoint != current_line[-1]:
+            current_line.append(endpoint)
+        if len(current_line) >= 2:
+            segments.append({
+                "coordinates": current_line,
+                "risk": checkpoint["risk"],
+                "arrival": checkpoint["arrival"],
+                "mile_start": round(previous_boundary, 1),
+                "mile_end": round(checkpoint["mile_exact"], 1),
+            })
+        current_line = [endpoint]
+        previous_boundary = checkpoint["mile_exact"]
+        checkpoint_index += 1
+    return segments
 
 
 def fetch_weather(points, departure, speed_mph):
@@ -285,8 +340,11 @@ def analyze_route(route, index, departure, load_lb, interval):
         if risk == "High":
             high += segment_miles
         weighted += RISK_WEIGHT[risk] * segment_miles
+    risk_segments = build_risk_segments(route["geometry"]["coordinates"], checkpoints)
+    for checkpoint in checkpoints:
+        checkpoint.pop("mile_exact", None)
     route_miles = sum(p["segment_miles"] for p in checkpoints)
-    return {"id": index + 1, "name": f"Route {index + 1}", "distance_miles": round(miles, 1), "duration_hours": round(hours, 1), "duration_seconds": route["duration"], "geometry": route["geometry"]["coordinates"], "checkpoints": checkpoints, "severe_miles": round(severe, 1), "high_miles": round(high, 1), "average_risk": round(weighted / max(route_miles, 1), 2)}
+    return {"id": index + 1, "name": f"Route {index + 1}", "distance_miles": round(miles, 1), "duration_hours": round(hours, 1), "duration_seconds": route["duration"], "geometry": route["geometry"]["coordinates"], "checkpoints": checkpoints, "risk_segments": risk_segments, "severe_miles": round(severe, 1), "high_miles": round(high, 1), "average_risk": round(weighted / max(route_miles, 1), 2)}
 
 
 def plan_trip(payload):
