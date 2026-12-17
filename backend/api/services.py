@@ -258,7 +258,6 @@ def build_risk_segments(coordinates, checkpoints):
 
 
 def fetch_weather(points, departure, speed_mph):
-    forecasts = []
     now_utc = datetime.now(timezone.utc)
     latest_arrival_utc = departure.astimezone(timezone.utc) + timedelta(
         hours=max(point["mile"] for point in points) / max(speed_mph, 1)
@@ -267,8 +266,8 @@ def fetch_weather(points, departure, speed_mph):
     # Include one extra UTC day so late-evening checkpoint arrivals are covered
     # by the final hourly forecast (which may end at 23:00 on the requested day).
     forecast_days = max(1, min(16, days_until_latest_arrival + 2))
-    for start in range(0, len(points), 50):
-        batch = points[start:start + 50]
+
+    def fetch_batch(batch):
         started_at = time.perf_counter()
         try:
             response = requests.get("https://api.open-meteo.com/v1/forecast", params={
@@ -282,7 +281,19 @@ def fetch_weather(points, departure, speed_mph):
             data = response.json()
         finally:
             log_provider_duration("open_meteo", started_at, points=len(batch), forecast_days=forecast_days)
-        forecasts.extend(data if isinstance(data, list) else [data])
+
+        return data if isinstance(data, list) else [data]
+
+    batches = [points[start:start + 50] for start in range(0, len(points), 50)]
+    if len(batches) == 1:
+        forecasts = fetch_batch(batches[0])
+    else:
+        # Route analyses already run in parallel; overlap a route's weather
+        # batches too so dense checkpoint intervals don't add serial API waits.
+        with ThreadPoolExecutor(max_workers=min(2, len(batches))) as executor:
+            futures = [executor.submit(fetch_batch, batch) for batch in batches]
+            forecasts = [forecast for future in futures for forecast in future.result()]
+
     for point, forecast in zip(points, forecasts):
         arrival_utc = departure.astimezone(timezone.utc) + timedelta(
             hours=point["mile"] / max(speed_mph, 1)
