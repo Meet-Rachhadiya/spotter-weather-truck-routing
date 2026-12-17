@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from threading import Lock
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
@@ -21,6 +22,7 @@ def meters_to_miles(distance_meters):
 RISK_WEIGHT = {"Low": 0, "Moderate": 1, "High": 2, "Severe": 3, "No Travel": 4}
 logger = logging.getLogger(__name__)
 ROUTE_CACHE_SECONDS = 15 * 60
+OPEN_METEO_REQUEST_LOCK = Lock()
 
 
 def log_provider_duration(provider, started_at, **details):
@@ -270,15 +272,37 @@ def fetch_weather(points, departure, speed_mph):
     def fetch_batch(batch):
         started_at = time.perf_counter()
         try:
-            response = requests.get("https://api.open-meteo.com/v1/forecast", params={
+            params = {
                 "latitude": ",".join(str(p["lat"]) for p in batch),
                 "longitude": ",".join(str(p["lon"]) for p in batch),
                 "hourly": "wind_speed_10m,precipitation,snowfall,weather_code",
                 "wind_speed_unit": "mph", "precipitation_unit": "inch", "forecast_days": forecast_days,
                 "timezone": "UTC",
-            }, timeout=20)
-            response.raise_for_status()
-            data = response.json()
+            }
+            # Open-Meteo's free endpoint allows one concurrent request per IP.
+            # Route analysis runs concurrently, so guard the shared provider call.
+            with OPEN_METEO_REQUEST_LOCK:
+                for attempt in range(3):
+                    response = requests.get(
+                        "https://api.open-meteo.com/v1/forecast",
+                        params=params,
+                        timeout=20,
+                    )
+                    if response.status_code != 429 or attempt == 2:
+                        response.raise_for_status()
+                        data = response.json()
+                        break
+
+                    retry_after = response.headers.get("Retry-After")
+                    try:
+                        delay = max(1, float(retry_after))
+                    except (TypeError, ValueError):
+                        delay = 2 ** attempt
+                    logger.warning(
+                        "Open-Meteo rate limited request; retrying in %s seconds",
+                        delay,
+                    )
+                    time.sleep(delay)
         finally:
             log_provider_duration("open_meteo", started_at, points=len(batch), forecast_days=forecast_days)
 
