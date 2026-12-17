@@ -1,4 +1,3 @@
-import { useState } from "react";
 import AppFooter from "./components/layout/AppFooter.jsx";
 import PageIntro from "./components/layout/PageIntro.jsx";
 import TopBar from "./components/layout/TopBar.jsx";
@@ -11,7 +10,6 @@ import "leaflet/dist/leaflet.css";
 import "./App.css";
 
 function App() {
-  const [mobilePlannerOpen, setMobilePlannerOpen] = useState(false);
   const {
     form,
     trip,
@@ -30,13 +28,10 @@ function App() {
 
   return (
     <main className="app-shell">
-      <TopBar
-        plannerOpen={mobilePlannerOpen}
-        onTogglePlanner={() => setMobilePlannerOpen((open) => !open)}
-      />
+      <TopBar />
       <PageIntro />
 
-      <div className={`workspace ${mobilePlannerOpen ? "planner-open" : ""}`}>
+      <div className="workspace">
         <TripPlanner
           form={form}
           error={error}

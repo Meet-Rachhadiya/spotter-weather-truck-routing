@@ -1,6 +1,6 @@
-import { Compass, Menu, X } from "lucide-react";
+import { Compass } from "lucide-react";
 
-function TopBar({ plannerOpen, onTogglePlanner }) {
+function TopBar() {
   return (
     <header className="topbar">
       <a className="brand" href="#top" aria-label="Spotter home">
@@ -17,14 +17,6 @@ function TopBar({ plannerOpen, onTogglePlanner }) {
         </span>
         <span className="divider" />
         <span className="workspace-label">Fleet workspace</span>
-        <button
-          className="menu-toggle"
-          onClick={onTogglePlanner}
-          aria-label="Toggle trip planner"
-          aria-expanded={plannerOpen}
-        >
-          {plannerOpen ? <X size={19} /> : <Menu size={19} />}
-        </button>
       </div>
     </header>
   );

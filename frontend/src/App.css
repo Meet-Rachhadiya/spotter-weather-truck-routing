@@ -75,13 +75,6 @@
     font-weight: 500
 }
 
-.menu-toggle {
-    display: none;
-    border: 0;
-    background: transparent;
-    color: #536179
-}
-
 .intro {
     display: flex;
     justify-content: space-between;
@@ -1018,14 +1011,6 @@
 
     .planner {
         position: static;
-        display: none
-    }
-
-    .planner-open .planner {
-        display: block
-    }
-
-    .menu-toggle {
         display: block
     }
 
