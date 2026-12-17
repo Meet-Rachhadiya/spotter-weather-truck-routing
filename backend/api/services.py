@@ -23,6 +23,14 @@ RISK_WEIGHT = {"Low": 0, "Moderate": 1, "High": 2, "Severe": 3, "No Travel": 4}
 logger = logging.getLogger(__name__)
 ROUTE_CACHE_SECONDS = 15 * 60
 OPEN_METEO_REQUEST_LOCK = Lock()
+MAX_AUTOMATIC_RETRY_DELAY_SECONDS = 3
+
+
+class WeatherRateLimitedError(Exception):
+    def __init__(self, retry_after_seconds, provider_reason=""):
+        self.retry_after_seconds = retry_after_seconds
+        self.provider_reason = provider_reason
+        super().__init__("Open-Meteo rate limit is active.")
 
 
 def log_provider_duration(provider, started_at, **details):
@@ -288,21 +296,39 @@ def fetch_weather(points, departure, speed_mph):
                         params=params,
                         timeout=20,
                     )
-                    if response.status_code != 429 or attempt == 2:
-                        response.raise_for_status()
-                        data = response.json()
-                        break
+                    if response.status_code == 429:
+                        retry_after = response.headers.get("Retry-After")
+                        try:
+                            delay = max(1, float(retry_after))
+                        except (TypeError, ValueError):
+                            delay = 2 ** attempt
 
-                    retry_after = response.headers.get("Retry-After")
-                    try:
-                        delay = max(1, float(retry_after))
-                    except (TypeError, ValueError):
-                        delay = 2 ** attempt
-                    logger.warning(
-                        "Open-Meteo rate limited request; retrying in %s seconds",
-                        delay,
-                    )
-                    time.sleep(delay)
+                        try:
+                            provider_reason = response.json().get("reason", "")
+                        except (ValueError, AttributeError):
+                            provider_reason = ""
+
+                        if (
+                            attempt == 2
+                            or delay > MAX_AUTOMATIC_RETRY_DELAY_SECONDS
+                        ):
+                            logger.error(
+                                "Open-Meteo rate limit active; retry_after_seconds=%s reason=%s",
+                                delay,
+                                provider_reason,
+                            )
+                            raise WeatherRateLimitedError(delay, provider_reason)
+
+                        logger.warning(
+                            "Open-Meteo rate limited request; retrying in %s seconds",
+                            delay,
+                        )
+                        time.sleep(delay)
+                        continue
+
+                    response.raise_for_status()
+                    data = response.json()
+                    break
         finally:
             log_provider_duration("open_meteo", started_at, points=len(batch), forecast_days=forecast_days)
 

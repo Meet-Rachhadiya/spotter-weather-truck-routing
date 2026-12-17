@@ -2,7 +2,7 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .services import parse_departure, plan_trip
+from .services import WeatherRateLimitedError, parse_departure, plan_trip
 
 
 @api_view(["GET"])
@@ -30,6 +30,14 @@ def routes(request):
         return Response({"errors": errors}, status=status.HTTP_400_BAD_REQUEST)
     try:
         return Response(plan_trip(data))
+    except WeatherRateLimitedError as exc:
+        return Response(
+            {
+                "error": "Weather forecasts are temporarily rate-limited. Please try again later.",
+                "retry_after_seconds": exc.retry_after_seconds,
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
     except ValueError as exc:
         return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
     except Exception as exc:
