@@ -164,14 +164,10 @@ function RouteMap({ trip, loading, activeRouteId, checkpoints, riskSegments, onS
   const [showEmptyState, setShowEmptyState] = useState(true);
 
   function recenter() {
-    if (trip?.routes.length) {
-      const coordinates = trip.routes.flatMap((route) =>
-        route.geometry.map(([longitude, latitude]) => [latitude, longitude]),
-      );
-      map?.fitBounds(coordinates, { padding: [38, 38] });
-    } else {
-      map?.setView(DEFAULT_MAP_VIEW.center, DEFAULT_MAP_VIEW.zoom);
-    }
+    const coordinates = trip.routes.flatMap((route) =>
+      route.geometry.map(([longitude, latitude]) => [latitude, longitude]),
+    );
+    map?.fitBounds(coordinates, { padding: [38, 38] });
   }
 
   return (
@@ -182,9 +178,11 @@ function RouteMap({ trip, loading, activeRouteId, checkpoints, riskSegments, onS
           <span>ROUTE OVERVIEW</span>
           {trip && <span className="route-count">{trip.routes.length} ROUTES FOUND</span>}
         </div>
-        <button className="map-action" onClick={recenter}>
-          <LocateFixed size={15} /> Recenter
-        </button>
+        {trip?.routes.length > 0 && (
+          <button className="map-action" onClick={recenter}>
+            <LocateFixed size={15} /> Recenter
+          </button>
+        )}
       </div>
       <div className="map-wrap">
         <MapContents
