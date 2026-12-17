@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { fetchRoutes } from "../../services/routeApi.js";
+import { getApiErrorMessage } from "../../utils/apiErrors.js";
 import { elapsedHours, localDateTimeInputValue } from "../../utils/dateTime.js";
 
 const initialForm = {
@@ -65,11 +66,7 @@ export function useTripPlanner() {
       setActiveRouteId(data.recommendation);
       setForecastHour(0);
     } catch (requestError) {
-      setError(
-        requestError.response?.data?.error ||
-          Object.values(requestError.response?.data?.errors || {}).join(" ") ||
-          "Could not plan this trip. Check the locations and try again.",
-      );
+      setError(getApiErrorMessage(requestError));
     } finally {
       setLoading(false);
     }
