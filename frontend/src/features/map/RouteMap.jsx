@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Route as RouteIcon,
   Truck,
+  X,
 } from "lucide-react";
 import { DEFAULT_MAP_VIEW, ROUTE_COLORS, WEATHER_RISK_COLORS } from "../../constants/weather.js";
 import { formatLocalTime } from "../../utils/formatters.js";
@@ -119,9 +120,18 @@ function MapContents({
   );
 }
 
-function MapEmptyState() {
+function MapEmptyState({ onDismiss }) {
   return (
     <div className="map-empty">
+      <button
+        type="button"
+        className="empty-dismiss"
+        onClick={onDismiss}
+        aria-label="Close map introduction"
+        title="Close"
+      >
+        <X size={16} />
+      </button>
       <div className="empty-illustration"><RouteIcon size={30} /></div>
       <h3>Your next trip, in a clearer light.</h3>
       <p>
@@ -151,6 +161,7 @@ function MapLegend() {
 
 function RouteMap({ trip, loading, activeRouteId, checkpoints, riskSegments, onSelectRoute }) {
   const [map, setMap] = useState(null);
+  const [showEmptyState, setShowEmptyState] = useState(true);
 
   function recenter() {
     if (trip?.routes.length) {
@@ -184,7 +195,9 @@ function RouteMap({ trip, loading, activeRouteId, checkpoints, riskSegments, onS
           onSelectRoute={onSelectRoute}
           onMapReady={setMap}
         />
-        {!trip && !loading && <MapEmptyState />}
+        {!trip && !loading && showEmptyState && (
+          <MapEmptyState onDismiss={() => setShowEmptyState(false)} />
+        )}
         {loading && (
           <div className="map-loading">
             <RefreshCw size={20} className="spin" />
