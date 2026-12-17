@@ -264,7 +264,9 @@ def fetch_weather(points, departure, speed_mph):
         hours=max(point["mile"] for point in points) / max(speed_mph, 1)
     )
     days_until_latest_arrival = (latest_arrival_utc.date() - now_utc.date()).days
-    forecast_days = max(1, min(16, days_until_latest_arrival + 1))
+    # Include one extra UTC day so late-evening checkpoint arrivals are covered
+    # by the final hourly forecast (which may end at 23:00 on the requested day).
+    forecast_days = max(1, min(16, days_until_latest_arrival + 2))
     for start in range(0, len(points), 50):
         batch = points[start:start + 50]
         started_at = time.perf_counter()

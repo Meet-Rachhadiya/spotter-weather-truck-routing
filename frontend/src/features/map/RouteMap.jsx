@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { divIcon } from "leaflet";
 import { useMap } from "react-leaflet";
 import {
   CircleMarker,
   MapContainer,
+  Marker,
   Polyline,
   TileLayer,
   Tooltip,
@@ -17,6 +19,13 @@ import {
 } from "lucide-react";
 import { DEFAULT_MAP_VIEW, ROUTE_COLORS, WEATHER_RISK_COLORS } from "../../constants/weather.js";
 import { formatLocalTime } from "../../utils/formatters.js";
+
+const destinationPinIcon = divIcon({
+  className: "destination-pin-icon",
+  html: '<svg viewBox="0 0 28 38" role="img" aria-label="Destination"><path d="M14 37s12-13.1 12-23A12 12 0 1 0 2 14c0 9.9 12 23 12 23Z" fill="#e34f4f" stroke="#fff" stroke-width="2"/><circle cx="14" cy="14" r="4.5" fill="#fff"/></svg>',
+  iconSize: [28, 38],
+  iconAnchor: [14, 37],
+});
 
 function FitRoutes({ routes, onMapReady }) {
   const map = useMap();
@@ -42,6 +51,12 @@ function MapContents({
   onSelectRoute,
   onMapReady,
 }) {
+  const destinationRoute = trip?.routes.find((route) => route.id === activeRouteId)
+    || trip?.routes[0];
+  const routeGeometry = destinationRoute?.geometry;
+  const origin = routeGeometry?.[0];
+  const destination = routeGeometry?.[routeGeometry.length - 1];
+
   return (
     <MapContainer
       center={DEFAULT_MAP_VIEW.center}
@@ -116,6 +131,32 @@ function MapContents({
           </Tooltip>
         </CircleMarker>
       ))}
+
+      {destination && (
+        <Marker
+          position={[destination[1], destination[0]]}
+          icon={destinationPinIcon}
+          zIndexOffset={1000}
+        >
+          <Tooltip direction="top">Destination</Tooltip>
+        </Marker>
+      )}
+
+      {origin && (
+        <CircleMarker
+          center={[origin[1], origin[0]]}
+          radius={6}
+          pathOptions={{
+            color: "#ffffff",
+            weight: 2,
+            fillColor: "#2563eb",
+            fillOpacity: 1,
+          }}
+          bubblingMouseEvents={false}
+        >
+          <Tooltip direction="top">Start</Tooltip>
+        </CircleMarker>
+      )}
     </MapContainer>
   );
 }

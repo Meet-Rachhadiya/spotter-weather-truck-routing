@@ -973,6 +973,18 @@
     font-size: 8px !important
 }
 
+.destination-pin-icon {
+    background: none;
+    border: 0
+}
+
+.destination-pin-icon svg {
+    display: block;
+    width: 28px;
+    height: 38px;
+    filter: drop-shadow(0 2px 2px #24385455)
+}
+
 @media(max-width:900px) {
     .app-shell {
         padding: 0 24px
