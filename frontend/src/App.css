@@ -487,14 +487,6 @@
     border-radius: 14px
 }
 
-.empty-sun {
-    position: absolute;
-    right: -4px;
-    top: -8px;
-    color: #e1ab4e;
-    font-size: 20px
-}
-
 .map-empty h3 {
     font: 700 14px Manrope, sans-serif;
     color: #263248;
@@ -588,15 +580,6 @@
     width: 7px;
     height: 7px;
     border-radius: 50%
-}
-
-.map-scale {
-    position: absolute;
-    z-index: 400;
-    right: 5px;
-    bottom: 1px;
-    font-size: 7px;
-    color: #667
 }
 
 .timeline {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import {
+  ArrowRight,
   CircleHelp,
   Cloud,
   CloudRain,
@@ -279,11 +280,11 @@ function App() {
               {loading ? (
                 <>
                   <RefreshCw className="spin" size={17} /> Finding safer
-                  routesÃ¯Â¿Â½
+                  routes...
                 </>
               ) : (
                 <>
-                  <Route size={17} /> Find safer routes <span>?</span>
+                  <Route size={17} /> Find safer routes <ArrowRight size={15} />
                 </>
               )}
             </button>
@@ -392,10 +393,9 @@ function App() {
                   <Tooltip direction="top">
                     <strong>{point.risk}</strong>
                     <br />
-                    Mile {point.mile} Ã¯Â¿Â½ {point.weather.wind_mph} mph wind
+                    Mile {point.mile} | {point.weather.wind_mph} mph wind
                     <br />
-                    Rain {point.weather.rain_in_hr} in/hr Ã¯Â¿Â½ Snow{" "}
-                    {point.weather.snow_in_hr} in/hr
+                    Rain {point.weather.rain_in_hr} in/hr | Snow {point.weather.snow_in_hr} in/hr
                     <br />
                     ETA{" "}
                     {new Date(point.arrival).toLocaleTimeString([], {
@@ -410,7 +410,6 @@ function App() {
               <div className="map-empty">
                 <div className="empty-illustration">
                   <Route size={30} />
-                  <span className="empty-sun">Ã¯Â¿Â½</span>
                 </div>
                 <h3>Your next trip, in a clearer light.</h3>
                 <p>
@@ -430,7 +429,7 @@ function App() {
             {loading && (
               <div className="map-loading">
                 <RefreshCw size={20} className="spin" />
-                <span>Checking routes and forecastÃ¯Â¿Â½</span>
+                <span>Checking routes and forecast...</span>
               </div>
             )}
             <div className="map-legend">
@@ -441,9 +440,6 @@ function App() {
                   {label}
                 </span>
               ))}
-            </div>
-            <div className="map-scale">
-              Ã¯Â¿Â½ CARTO Ã¯Â¿Â½ Ã¯Â¿Â½ OpenStreetMap
             </div>
           </div>
           <div className="timeline">
@@ -498,7 +494,7 @@ function App() {
                 <h2>Route comparison</h2>
                 <p>
                   {trip
-                    ? `Ranked by weather risk, then travel time Ã¯Â¿Â½ ${trip.origin.label} to ${trip.destination.label}`
+                    ? `Ranked by weather risk, then travel time | ${trip.origin.label} to ${trip.destination.label}`
                     : "Your route options will appear here"}
                 </p>
               </div>
@@ -555,7 +551,7 @@ function App() {
                     <small>high mi</small>
                   </span>
                 </span>
-                <span className="route-chevron">?</span>
+                <ArrowRight size={14} className="route-chevron" />
               </button>
             ))}
             {selected && (
