@@ -20,7 +20,21 @@ function TripPlanner({ form, error, loading, onChange, onSubmit }) {
           <h2>Plan your trip</h2>
           <p>Set your route details below</p>
         </div>
-        <CircleHelp size={16} className="help-icon" />
+        <div className="planner-help">
+          <button
+            className="help-button"
+            type="button"
+            aria-label="About trip planning"
+            aria-describedby="planner-help-tooltip"
+          >
+            <CircleHelp size={16} className="help-icon" />
+          </button>
+          <div className="planner-help-tooltip" id="planner-help-tooltip" role="tooltip">
+            Enter your trip details to compare truck routes. Weather risk is checked
+            at each checkpoint using the forecast, arrival time, and truck load.
+            Routes are ranked by severe risk, high risk, average risk, then travel time.
+          </div>
+        </div>
       </div>
 
       <form onSubmit={onSubmit} className="planner-form">

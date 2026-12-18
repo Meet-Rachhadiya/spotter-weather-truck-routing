@@ -191,9 +191,75 @@
     margin: 3px 0 0
 }
 
+.planner-help {
+    position: relative;
+    z-index: 5;
+    margin-left: auto
+}
+
+.help-button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #a8b0bc;
+    /* cursor: help */
+}
+
+.help-button:hover,
+.help-button:focus-visible {
+    background: #f1f5fb;
+    color: #3768d0;
+    outline: none
+}
+
 .help-icon {
-    margin-left: auto;
-    color: #a8b0bc
+    display: block
+}
+
+.planner-help-tooltip {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 20;
+    width: min(250px, calc(100vw - 48px));
+    padding: 11px 12px;
+    border: 1px solid #e4e9f2;
+    border-radius: 9px;
+    background: #fff;
+    box-shadow: 0 8px 24px rgb(27 43 69 / 14%);
+    color: #526078;
+    font-size: 11px;
+    line-height: 1.55;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-3px);
+    transition: opacity .16s ease, transform .16s ease, visibility .16s ease;
+    pointer-events: none
+}
+
+.planner-help-tooltip::before {
+    content: "";
+    position: absolute;
+    top: -6px;
+    right: 9px;
+    width: 10px;
+    height: 10px;
+    border-top: 1px solid #e4e9f2;
+    border-left: 1px solid #e4e9f2;
+    background: #fff;
+    transform: rotate(45deg)
+}
+
+.planner-help:hover .planner-help-tooltip,
+.planner-help:focus-within .planner-help-tooltip {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0)
 }
 
 .planner-form {
